@@ -9,7 +9,7 @@
   "dependencies": {
     "@google/genai": "latest",
     "@tavily/core": "latest",
-    "@whiskeysockets/baileys": "^6.7.12",
+    "@whiskeysockets/baileys": "^6.7.24",
     "dotenv": "^16.4.5",
     "express": "^4.19.2",
     "groq-sdk": "^0.7.0",
