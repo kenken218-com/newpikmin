@@ -78,7 +78,7 @@ async function connectToWhatsApp() {
             ...(version ? { version } : {}),
             logger: pino({ level: 'silent' }),
             auth: authState.state,
-            browser: Browsers.ubuntu('Chrome'),
+            browser: Browsers.macOS('Desktop'),
             connectTimeoutMs: 60000,
             defaultQueryTimeoutMs: 60000,
             keepAliveIntervalMs: 15000,
