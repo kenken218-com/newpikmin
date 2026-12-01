@@ -1,13 +1,11 @@
 // ==========================================
-// 🌸 花農群功課手冊服務 (homeworkService.js) [嚴格防誤判完整版]
+// 🌸 花農群功課手冊服務 (homeworkService.js) [永久免維護完整版]
 // ==========================================
 
-// 💡 本期開始時間由 homeworkData.__periodStart 決定（!整期重置 時寫入）
-//    若沒有記錄，才回退到原本的 10/31 預設
 function getDynamicDeadlines(periodStartIso) {
     const base = periodStartIso
         ? new Date(periodStartIso)
-        : new Date(new Date().getFullYear(), 9, 31); // 舊預設：今年 10/31（月份從 0 開始，9 = 10月）
+        : new Date(new Date().getFullYear(), 9, 31);
 
     const forceDeadlineDate = new Date(base.getTime() + 7 * 24 * 60 * 60 * 1000);
     const flowerDeadlineDate = new Date(base.getTime() + 14 * 24 * 60 * 60 * 1000);
@@ -31,7 +29,6 @@ function generateHomeworkReport(homeworkData) {
     let completedList = [], pendingList = [];
 
     for (const [name, status] of Object.entries(homeworkData)) {
-        // 👈 跳過 meta 欄位（如 __periodStart），避免被當成成員
         if (name.startsWith('__')) continue;
 
         let symbol = status.flower ? '🌸' : `${status.q1 ? '1️⃣' : ''}${status.q2 ? '2️⃣' : ''}`;
@@ -44,7 +41,6 @@ function generateHomeworkReport(homeworkData) {
         }
     }
 
-    // 👈 從 homeworkData.__periodStart 讀本期起點
     const deadlines = getDynamicDeadlines(homeworkData.__periodStart);
 
     let report = `╭──────────────────────╮\n│  🌱 花農群功課手冊公告  │\n╰──────────────────────╯\n\n`;
@@ -61,9 +57,9 @@ async function aiCheckHomeworkAdvanced(combinedMessageText, ai) {
     try {
         const prompt = `你是一個資深的《皮克敏 Bloom (Pikmin Bloom)》花農功課審核 AI。請仔細分析以下累積的訊息內容是否為玩家繳交的功課。
 
-【💡 核心包容規則（支援分段發送）】：
-玩家經常會「分多行」或「分開幾則訊息」發送功課（例如先發花名，再發座標；或者先發座標，再補花名）。
-只要這段累積訊息的**整體內容中**，既包含「花名/品種/混色描述」，也同時包含「對應的經緯度座標（數字串）」，就必須視為一次**完整且合格**的功課繳交！
+【💡 動態花名與分段發送規則】：
+1. **支援分段發送**：玩家常分多行或分多則發送（如先發花名再發座標，或反之）。只要累積訊息的**整體內容**同時包含「花名/品種/混色描述」與「經緯度座標」，即視為完整繳交。
+2. **支援每月新花與簡稱**：遊戲每月都會推出新花，玩家習慣用「顏色＋單字簡稱」或「生僻植物名」回報（例如：白酢、紅酢、黃梅、藍繡球、白花、普白、混色等）。**不需要認識該花卉的學名**，只要出現「植物名稱」或「顏色字＋1~4個中文字」的組合，皆視為有效花名。
 
 【重要鐵律（防誤判）】：
 絕不能單憑「文字中出現花名」就當作已種花。如果訊息中只有花名或閒聊，但**絕對沒有附上任何經緯度座標**，絕對不能判定為功課！
@@ -73,11 +69,11 @@ async function aiCheckHomeworkAdvanced(combinedMessageText, ai) {
 
 【審核判定規則】：
 1. 「SOCIAL_SHARE」：含有社群分享連結。
-2. 「FLOWER」：整體內容同時包含花名/品種描述 **且** 包含 3 個或以上經緯度座標。
-3. 「FORCE_OPEN_FULL」：整體內容明確為「白花」名稱（如白葵、白玫瑰等），且包含 2 個或以上經緯度座標。注意：如果混入了非白色的花（如黃葵、紅花），即使有強開字眼和座標，也視為不合格！
-4. 「FORCE_OPEN_NEED_MORE」：含強開字眼，但座標少於 2 個，或者混入了非白色的花名。
+2. 「FLOWER」：整體內容同時包含花名/品種/混色描述 **且** 包含 3 個或以上經緯度座標。
+3. 「FORCE_OPEN_FULL」：整體內容明確為「白花」（含「白」字，如白花、普白、白酢等），且包含 2 個或以上經緯度座標。若混入其他顏色（黃/紅/藍/紫/粉等）則不合格。
+4. 「FORCE_OPEN_NEED_MORE」：含強開字眼，但座標少於 2 個，或混入非白色花名。
 5. 「NEED_FLOWER_NAME」：有提供 2 個或以上座標，但整段訊息完全找不到任何花名或顏色。
-6. 「NONE」：純聊天、純打菇、或單純只有花名但**絕對沒有任何座標**的閒聊。
+6. 「NONE」：純聊天、純打菇、或單純只有花名但**沒有任何座標**的閒聊。
 
 訊息內容：
 """
@@ -88,13 +84,13 @@ ${combinedMessageText}
 SOCIAL_SHARE / FLOWER / FORCE_OPEN_FULL / FORCE_OPEN_NEED_MORE / NEED_FLOWER_NAME / NONE`;
 
         const response = await ai.models.generateContent({ 
-            model: 'gemini-3.5-flash-lite', // 若報錯請改為 gemini-2.0-flash 或 gemini-1.5-flash
+            model: 'gemini-3.5-flash-lite',
             contents: prompt 
         });
         
         const result = response.text ? response.text.trim().toUpperCase() : 'NONE';
 
-        // 🧮 用正則表達式「硬性計算」這則訊息到底有幾個座標
+        // 🧮 硬性計算座標數量
         const coordMatches = combinedMessageText.match(/[-+]?\d{1,3}\.\d+,\s*[-+]?\d{1,3}\.\d+/g) || [];
         const coordCount = coordMatches.length;
 
@@ -102,21 +98,24 @@ SOCIAL_SHARE / FLOWER / FORCE_OPEN_FULL / FORCE_OPEN_NEED_MORE / NEED_FLOWER_NAM
 
         if (result.includes('SOCIAL_SHARE')) return 'social_share';
 
-        // 🚨 強開的防呆：就算 AI 說可以，程式看到少於 2 個座標一樣退回！
-        if (result.includes('FORCE_OPEN') || combinedMessageText.includes('強開')) {
-            // 🎨 顏色黑名單檢查：如果出現非白色的花（黃、紅、紫、藍、黑、粉、橘、綠），直接判定不合格！
+        // 🚨 強開防呆：含「FORCE_OPEN」、「強開」，或是「2個座標＋明確白花」皆進入強開驗證
+        const isForceOpenIntent = result.includes('FORCE_OPEN') || 
+                                  combinedMessageText.includes('強開') || 
+                                  (coordCount === 2 && /白/.test(combinedMessageText));
+
+        if (isForceOpenIntent) {
+            // 🎨 顏色黑名單檢查：出現非白色的花直接退回
             const hasNonWhiteFlower = /黃|黄|紅|红|紫|藍|蓝|黑|粉|橘|橙|綠|绿/.test(combinedMessageText);
             
             if (hasNonWhiteFlower) {
                 console.log(`⛔ 攔截：發現非白色花朵關鍵字！`);
-                return 'force_open_need_more'; // 當作不合格，退回要求重發
+                return 'force_open_need_more';
             }
             
-            // 如果沒出現其他顏色，且座標 >= 2，才算強開成功
             return coordCount >= 2 ? 'force_open_full' : 'force_open_need_more';
         }
 
-        // 🚨 種花的防呆：順便修復之前 NEED_FLOWER_NAME 被誤判成 FLOWER 的 Bug
+        // 🚨 種花防呆
         if (result.includes('FLOWER') || result.includes('NEED_FLOWER_NAME')) {
             if (result.includes('NEED_FLOWER_NAME')) return 'need_flower_name';
             return coordCount >= 3 ? 'flower' : 'need_flower_name';
