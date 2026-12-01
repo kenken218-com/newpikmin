@@ -1,8 +1,7 @@
 // ==========================================
-// ☁️ 資料庫與認證憑證服務 (dbService.js)
+// ☁️ 資料庫與認證憑證服務 (dbService.js) [相容 Baileys v7 ESM]
 // ==========================================
 const { MongoClient } = require('mongodb');
-const { initAuthCreds, BufferJSON, proto } = require('@whiskeysockets/baileys');
 const DEFAULT_HOMEWORK_DATA = require('./homeworkConfig');
 
 const MONGODB_URI = process.env.MONGODB_URI || "";
@@ -27,6 +26,9 @@ async function initDB() {
 async function useMongoAuthState() {
     await initDB();
     if (!db) throw new Error("資料庫未連線，無法初始化 AuthState");
+
+    // 🌐 動態載入 ESM 版本的 @whiskeysockets/baileys
+    const { initAuthCreds, BufferJSON, proto } = await import('@whiskeysockets/baileys');
 
     const collection = db.collection('auth_state');
     const writeData = async (data, id) => {
