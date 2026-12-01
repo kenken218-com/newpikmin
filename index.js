@@ -1,5 +1,5 @@
 // ==========================================
-// 🚀 終極乾淨入口 (index.js) [純 QR Code + 防斷線重連完整版]
+// 🚀 終極乾淨入口 (index.js) [純 QR Code + 官網即時版號 + 防斷線重連完整版]
 // ==========================================
 require('dotenv').config();
 process.env.TZ = 'Asia/Hong_Kong'; // 👈 強制鎖定香港時區，確保 Cron 定時任務準確
@@ -42,15 +42,34 @@ app.get('/', (req, res) => {
 
 app.listen(PORT, () => console.log(`🌐 [Web Server] Port ${PORT}`));
 
+// 🌐 備用：直接從官方 web.whatsapp.com 抓取當前最新真實版本號
+async function getRealLatestWAVersion() {
+    try {
+        const res = await fetch('https://web.whatsapp.com/sw.js', {
+            headers: {
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+            }
+        });
+        const text = await res.text();
+        const match = text.match(/client_revision["']?\s*[:=]\s*(\d+)/);
+        if (match && match[1]) {
+            return [2, 3000, parseInt(match[1], 10)];
+        }
+    } catch (e) {
+        console.warn('⚠️ 無法從 sw.js 取得版號:', e.message);
+    }
+    return null;
+}
+
 async function connectToWhatsApp() {
     if (isConnecting) return;
     isConnecting = true;
 
     try {
-        // 🌐 動態載入 ESM 版本的 @whiskeysockets/baileys
-        const baileys = await import('@whiskeysockets/baileys');
+        // 🌐 動態載入 ESM 版本的 baileys
+        const baileys = await import('baileys');
         const makeWASocket = baileys.default || baileys.makeWASocket;
-        const { DisconnectReason, fetchLatestBaileysVersion } = baileys;
+        const { DisconnectReason, fetchLatestWaWebVersion, Browsers } = baileys;
 
         await initDB();
         const currentDb = dbService.db;
@@ -71,18 +90,26 @@ async function connectToWhatsApp() {
         const homeworkData = await loadHomeworkData();
         const authState = await useMongoAuthState(currentDb);
 
-        // 🌐 動態取得最新 WhatsApp 版本號
+        // 🌐 動態取得官網最新 WhatsApp Web 版本號（防止 405 握手被拒）
         let version;
         try {
-            const latestInfo = await fetchLatestBaileysVersion();
-            version = latestInfo.version;
-            console.log(`📱 [WA Version] 使用版本: ${version.join('.')} | isLatest: ${latestInfo.isLatest}`);
+            if (typeof fetchLatestWaWebVersion === 'function') {
+                const latestInfo = await fetchLatestWaWebVersion();
+                version = latestInfo.version;
+            } else {
+                version = await getRealLatestWAVersion();
+            }
+            if (version) {
+                console.log(`📱 [WA Version] 使用官網最新版本: ${version.join('.')}`);
+            }
         } catch (verErr) {
-            console.warn('⚠️ 取得最新 WA 版本失敗，改用預設版本:', verErr.message);
+            console.warn('⚠️ 取得最新 WA 版本失敗，改用備用抓取:', verErr.message);
+            version = await getRealLatestWAVersion();
         }
 
         const sock = makeWASocket({
             ...(version ? { version } : {}),
+            browser: Browsers.macOS('Chrome'),
             logger: pino({ level: 'silent' }),
             auth: authState.state,
             connectTimeoutMs: 60000,
