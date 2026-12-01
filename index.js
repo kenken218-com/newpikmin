@@ -1,8 +1,8 @@
 // ==========================================
-// 🚀 終極乾淨入口 (index.js) [相容 Baileys v7 ESM + 防斷線重連完整版]
+// 🚀 終極乾淨入口 (index.js) [純 QR Code + 防斷線重連完整版]
 // ==========================================
 require('dotenv').config();
-process.env.TZ = 'Asia/Hong_Kong'; // 👈 【修正 1】強制鎖定香港時區，確保 Cron 定時任務準確
+process.env.TZ = 'Asia/Hong_Kong'; // 👈 強制鎖定香港時區，確保 Cron 定時任務準確
 
 const { GoogleGenAI } = require('@google/genai');
 const pino = require('pino');
@@ -21,10 +21,8 @@ const { initNightlyLearningJob, initAutoSpontaneousChatJob, logDailyCafeMessage 
 const app = express();
 const PORT = process.env.PORT || 3000;
 let latestQR = '';
-let latestPairingCode = '';
 let isConnected = false;
 let isConnecting = false;
-let isRequestingPairing = false;
 let currentSock = null; // 👈 隨時指向最新活著的 WhatsApp 連線實例
 
 // 🛡️ 確保背景任務只啟動一次
@@ -33,19 +31,7 @@ let isServicesStarted = false;
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY || "" });
 
 app.get('/', (req, res) => {
-    if (latestPairingCode) {
-        res.send(`
-            <html>
-            <body style="text-align: center; margin-top: 50px; font-family: sans-serif;">
-                <h2>🔑 WhatsApp 電話配對碼</h2>
-                <p>請在手機 WhatsApp 的「已連結裝置 → 使用電話號碼連結」輸入以下配對碼：</p>
-                <div style="font-size: 36px; font-weight: bold; letter-spacing: 8px; margin: 20px; padding: 16px; display: inline-block; border: 2px dashed #25D366; border-radius: 10px;">
-                    ${latestPairingCode}
-                </div>
-            </body>
-            </html>
-        `);
-    } else if (latestQR) {
+    if (latestQR) {
         res.send(`<html><head><meta http-equiv="refresh" content="3"></head><body style="text-align: center; margin-top: 50px;"><h2>🌱 請掃描 QR Code</h2><img src="${latestQR}" style="width: 300px; height: 300px;" /></body></html>`);
     } else if (isConnected) {
         res.send('<h2>🌱 皮皮小管家運行中！</h2>');
@@ -56,32 +42,12 @@ app.get('/', (req, res) => {
 
 app.listen(PORT, () => console.log(`🌐 [Web Server] Port ${PORT}`));
 
-async function requestPairingIfNeeded(sock, authState) {
-    const rawPhone = (process.env.PAIRING_PHONE || '').replace(/\D/g, '');
-    if (!rawPhone) return;
-    if (authState?.state?.creds?.registered) return;
-    if (isRequestingPairing || latestPairingCode) return;
-
-    isRequestingPairing = true;
-    try {
-        await new Promise((resolve) => setTimeout(resolve, 2500));
-        const code = await sock.requestPairingCode(rawPhone);
-        const formattedCode = code ? code.match(/.{1,4}/g)?.join('-') || code : '';
-        latestPairingCode = formattedCode;
-        console.log(`🔑 [配對碼] 號碼 ${rawPhone} 的配對碼為: ${formattedCode}`);
-    } catch (err) {
-        console.error('❌ 申請電話配對碼失敗:', err.message || err);
-    } finally {
-        isRequestingPairing = false;
-    }
-}
-
 async function connectToWhatsApp() {
     if (isConnecting) return;
     isConnecting = true;
 
     try {
-        // 🌐 動態載入 ESM 版本的 @whiskeysockets/baileys (相容 v7.0.0-rc14)
+        // 🌐 動態載入 ESM 版本的 @whiskeysockets/baileys
         const baileys = await import('@whiskeysockets/baileys');
         const makeWASocket = baileys.default || baileys.makeWASocket;
         const { DisconnectReason, fetchLatestBaileysVersion } = baileys;
@@ -115,7 +81,6 @@ async function connectToWhatsApp() {
             console.warn('⚠️ 取得最新 WA 版本失敗，改用預設版本:', verErr.message);
         }
 
-        // 🛡️ 保留 v7 內建的預設平台與瀏覽器指紋（修復 405 關鍵）
         const sock = makeWASocket({
             ...(version ? { version } : {}),
             logger: pino({ level: 'silent' }),
@@ -134,10 +99,7 @@ async function connectToWhatsApp() {
         // 🛡️ 傳入 getter 函式 (() => currentSock)，讓所有背景排程永遠取得最新連線
         if (!isServicesStarted) {
             startDeletionChecker(() => currentSock, currentDb, () => isConnected);
-
-            // 👈 【修正 2】補上第三個參數 currentDb，讓早安排程可以抽籤防重複
             startCronJobs(() => currentSock, ai, currentDb);
-
             startReminderChecker(() => currentSock, currentDb, () => isConnected);
             initNightlyLearningJob(() => currentSock, currentDb, ai, () => isConnected);
             initAutoSpontaneousChatJob(() => currentSock, currentDb, ai);
@@ -146,15 +108,12 @@ async function connectToWhatsApp() {
             console.log('⚙️ [系統] 所有背景定時任務已啟動！');
         }
 
-        // 若有設定 PAIRING_PHONE 且尚未註冊，嘗試申請配對碼
-        requestPairingIfNeeded(sock, authState).catch(() => {});
-
         sock.ev.on('creds.update', authState.saveCreds);
 
         sock.ev.on('connection.update', async (update) => {
             const { connection, qr, lastDisconnect } = update;
 
-            if (qr && !process.env.PAIRING_PHONE) {
+            if (qr) {
                 latestQR = await qrcode.toDataURL(qr);
             }
 
@@ -167,10 +126,9 @@ async function connectToWhatsApp() {
                 console.warn(`⚠️ 連線中斷！狀態碼: ${statusCode}, 是否重連: ${shouldReconnect}`);
 
                 if (statusCode === DisconnectReason.loggedOut) {
-                    latestPairingCode = '';
                     latestQR = '';
                     await authState.clearCreds();
-                    console.error('❌ 帳號已被登出，已清除憑證，請重新配對！');
+                    console.error('❌ 帳號已被登出，已清除憑證，請重新掃碼！');
                     setTimeout(() => connectToWhatsApp(), 3000);
                 } else if (shouldReconnect) {
                     const reconnectDelay = statusCode === 405 ? 20000 : 3000;
@@ -179,7 +137,6 @@ async function connectToWhatsApp() {
                 }
             } else if (connection === 'open') {
                 latestQR = '';
-                latestPairingCode = '';
                 isConnected = true;
                 isConnecting = false;
                 console.log('✅ 皮皮小管家已連線！');
