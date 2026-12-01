@@ -4,7 +4,7 @@
 require('dotenv').config();
 process.env.TZ = 'Asia/Hong_Kong'; // 👈 【修正 1】強制鎖定香港時區，確保 Cron 定時任務準確
 
-const { default: makeWASocket, DisconnectReason, Browsers } = require('@whiskeysockets/baileys');
+const { default: makeWASocket, DisconnectReason, Browsers, fetchLatestBaileysVersion } = require('@whiskeysockets/baileys');
 const { GoogleGenAI } = require('@google/genai');
 const pino = require('pino');
 const express = require('express');
@@ -27,7 +27,7 @@ let isConnecting = false;
 let currentSock = null; // 👈 隨時指向最新活著的 WhatsApp 連線實例
 
 // 🛡️ 確保背景任務只啟動一次
-let isServicesStarted = false; 
+let isServicesStarted = false;
 
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY || "" });
 
@@ -45,7 +45,7 @@ async function connectToWhatsApp() {
 
     try {
         await initDB();
-        const currentDb = dbService.db; 
+        const currentDb = dbService.db;
 
         // 🚀 建立資料庫索引
         if (currentDb && !isServicesStarted) {
@@ -64,7 +64,18 @@ async function connectToWhatsApp() {
         const homeworkData = await loadHomeworkData();
         const authState = await useMongoAuthState(currentDb);
 
+        // 🌐 動態取得最新 WhatsApp 版本號，避免因舊版號觸發 405
+        let version;
+        try {
+            const latestInfo = await fetchLatestBaileysVersion();
+            version = latestInfo.version;
+            console.log(`📱 [WA Version] 使用版本: ${version.join('.')} | isLatest: ${latestInfo.isLatest}`);
+        } catch (verErr) {
+            console.warn('⚠️ 取得最新 WA 版本失敗，改用預設版本:', verErr.message);
+        }
+
         const sock = makeWASocket({
+            ...(version ? { version } : {}),
             logger: pino({ level: 'silent' }),
             auth: authState.state,
             browser: Browsers.ubuntu('Chrome'),
@@ -76,16 +87,16 @@ async function connectToWhatsApp() {
         });
 
         // 👈 每次建立連線，立刻更新 currentSock 指標
-        currentSock = sock; 
+        currentSock = sock;
         isConnecting = false;
-        
+
         // 🛡️ 傳入 getter 函式 (() => currentSock)，讓所有背景排程永遠取得最新連線
         if (!isServicesStarted) {
             startDeletionChecker(() => currentSock, currentDb, () => isConnected);
-            
+
             // 👈 【修正 2】補上第三個參數 currentDb，讓早安排程可以抽籤防重複
-            startCronJobs(() => currentSock, ai, currentDb); 
-            
+            startCronJobs(() => currentSock, ai, currentDb);
+
             startReminderChecker(() => currentSock, currentDb, () => isConnected);
             initNightlyLearningJob(() => currentSock, currentDb, ai, () => isConnected);
             initAutoSpontaneousChatJob(() => currentSock, currentDb, ai);
@@ -95,14 +106,14 @@ async function connectToWhatsApp() {
         }
 
         sock.ev.on('creds.update', authState.saveCreds);
-        
+
         sock.ev.on('connection.update', async (update) => {
             const { connection, qr, lastDisconnect } = update;
-            
+
             if (qr) {
                 latestQR = await qrcode.toDataURL(qr);
             }
-            
+
             if (connection === 'close') {
                 isConnected = false;
                 isConnecting = false;
@@ -117,7 +128,10 @@ async function connectToWhatsApp() {
                     console.error('❌ 帳號已被登出，已清除憑證，請重新掃碼！');
                     setTimeout(() => connectToWhatsApp(), 3000);
                 } else if (shouldReconnect) {
-                    setTimeout(() => connectToWhatsApp(), 3000);
+                    // ⏳ 遇到 405 時拉長重連間隔，避免短時間高頻重連
+                    const reconnectDelay = statusCode === 405 ? 20000 : 3000;
+                    console.log(`🔄 將於 ${reconnectDelay / 1000} 秒後嘗試重新連線...`);
+                    setTimeout(() => connectToWhatsApp(), reconnectDelay);
                 }
             } else if (connection === 'open') {
                 latestQR = '';
