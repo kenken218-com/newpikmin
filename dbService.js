@@ -28,7 +28,7 @@ async function useMongoAuthState() {
     if (!db) throw new Error("資料庫未連線，無法初始化 AuthState");
 
     // 🌐 動態載入 ESM 版本的 @whiskeysockets/baileys
-    const { initAuthCreds, BufferJSON, proto } = await import('@whiskeysockets/baileys');
+    const { initAuthCreds, BufferJSON, proto } = await import('baileys');
 
     const collection = db.collection('auth_state');
     const writeData = async (data, id) => {
