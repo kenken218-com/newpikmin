@@ -1,10 +1,9 @@
 // ==========================================
-// 🚀 終極乾淨入口 (index.js) [全方位防斷線重連 + 配對碼完整版]
+// 🚀 終極乾淨入口 (index.js) [相容 Baileys v7 ESM + 防斷線重連完整版]
 // ==========================================
 require('dotenv').config();
 process.env.TZ = 'Asia/Hong_Kong'; // 👈 【修正 1】強制鎖定香港時區，確保 Cron 定時任務準確
 
-const { default: makeWASocket, DisconnectReason, Browsers, fetchLatestBaileysVersion } = require('@whiskeysockets/baileys');
 const { GoogleGenAI } = require('@google/genai');
 const pino = require('pino');
 const express = require('express');
@@ -65,7 +64,6 @@ async function requestPairingIfNeeded(sock, authState) {
 
     isRequestingPairing = true;
     try {
-        // 稍微等一下讓 socket 握手就緒
         await new Promise((resolve) => setTimeout(resolve, 2500));
         const code = await sock.requestPairingCode(rawPhone);
         const formattedCode = code ? code.match(/.{1,4}/g)?.join('-') || code : '';
@@ -83,6 +81,11 @@ async function connectToWhatsApp() {
     isConnecting = true;
 
     try {
+        // 🌐 動態載入 ESM 版本的 @whiskeysockets/baileys (相容 v7.0.0-rc14)
+        const baileys = await import('@whiskeysockets/baileys');
+        const makeWASocket = baileys.default || baileys.makeWASocket;
+        const { DisconnectReason, fetchLatestBaileysVersion } = baileys;
+
         await initDB();
         const currentDb = dbService.db;
 
@@ -92,7 +95,6 @@ async function connectToWhatsApp() {
                 await currentDb.collection('reminders').createIndex({ remindAt: 1 });
                 await currentDb.collection('scheduled_deletions').createIndex({ deleteAt: 1 });
                 await currentDb.collection('cafe_daily_logs').createIndex({ date: 1 });
-                // 順手為 bot_flags 建立索引（用於早安/晚安排程防重複）
                 await currentDb.collection('bot_flags').createIndex({ _id: 1 });
                 console.log('✅ [資料庫] 索引建立/確認完成！');
             } catch (e) {
@@ -113,11 +115,11 @@ async function connectToWhatsApp() {
             console.warn('⚠️ 取得最新 WA 版本失敗，改用預設版本:', verErr.message);
         }
 
+        // 🛡️ 保留 v7 內建的預設平台與瀏覽器指紋（修復 405 關鍵）
         const sock = makeWASocket({
             ...(version ? { version } : {}),
             logger: pino({ level: 'silent' }),
             auth: authState.state,
-            browser: Browsers.macOS('Desktop'),
             connectTimeoutMs: 60000,
             defaultQueryTimeoutMs: 60000,
             keepAliveIntervalMs: 15000,
@@ -171,7 +173,6 @@ async function connectToWhatsApp() {
                     console.error('❌ 帳號已被登出，已清除憑證，請重新配對！');
                     setTimeout(() => connectToWhatsApp(), 3000);
                 } else if (shouldReconnect) {
-                    // ⏳ 遇到 405 時拉長重連間隔，避免短時間高頻重連
                     const reconnectDelay = statusCode === 405 ? 20000 : 3000;
                     console.log(`🔄 將於 ${reconnectDelay / 1000} 秒後嘗試重新連線...`);
                     setTimeout(() => connectToWhatsApp(), reconnectDelay);
@@ -197,7 +198,6 @@ async function connectToWhatsApp() {
                     const senderName = m.pushName || '成員';
 
                     if (remoteJid && messageContent && remoteJid !== GROUPS.FLYER) {
-                        // 👈 【修正 3】補上解析 senderJid 並傳入，確保夜間學習能拿到正確的 ID，同時排除 FLYER 群座標洗版
                         const senderJid = m.key.participant || remoteJid;
                         logDailyCafeMessage(currentDb, remoteJid, senderName, messageContent, senderJid)
                             .catch(e => console.error(e));
